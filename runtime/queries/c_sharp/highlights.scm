@@ -47,10 +47,16 @@
   (member_access_expression
     name: (identifier) @function.method.call))
 
+(member_binding_expression
+  name: (identifier) @variable.member)
+
 (invocation_expression
-  function: (conditional_access_expression
-    (member_binding_expression
-      name: (identifier) @function.method.call)))
+  function: (member_binding_expression
+    name: [
+      (identifier) @function.method.call
+      (generic_name
+        (identifier) @function.method.call)
+    ]))
 
 (namespace_declaration
   name: [
@@ -59,19 +65,29 @@
   ] @module)
 
 (qualified_name
-  (identifier) @type)
-
-(namespace_declaration
-  name: (identifier) @module)
+  [
+    (identifier) @type
+    (generic_name
+      (identifier) @type)
+  ])
 
 (file_scoped_namespace_declaration
   name: (identifier) @module)
 
+; Dotted namespace names, but not the qualified types in a namespace's body
 (qualified_name
   (identifier) @module
-  (#not-has-ancestor? @module method_declaration)
-  (#not-has-ancestor? @module record_declaration)
-  (#has-ancestor? @module namespace_declaration file_scoped_namespace_declaration))
+  (#has-ancestor? @module namespace_declaration file_scoped_namespace_declaration)
+  (#not-has-ancestor? @module declaration_list))
+
+; Dotted names of namespaces nested in another namespace's body
+(namespace_declaration
+  name: (qualified_name
+    [
+      (identifier) @module
+      (qualified_name
+        (identifier) @module)
+    ]))
 
 (invocation_expression
   (identifier) @function.method.call)
@@ -80,6 +96,30 @@
   (variable_declaration
     (variable_declarator
       (identifier) @variable.member)))
+
+(field_declaration
+  (modifier
+    "const")
+  (variable_declaration
+    (variable_declarator
+      name: (identifier) @constant)))
+
+(local_declaration_statement
+  (modifier
+    "const")
+  (variable_declaration
+    (variable_declarator
+      name: (identifier) @constant)))
+
+; A dotted name in a pattern is nearly always a constant or an enum member
+(constant_pattern
+  (member_access_expression
+    name: (identifier) @constant))
+
+(goto_statement
+  "case"
+  (member_access_expression
+    name: (identifier) @constant))
 
 (initializer_expression
   (assignment_expression
@@ -124,8 +164,17 @@
   (string_literal)
   (raw_string_literal)
   (verbatim_string_literal)
-  (interpolated_string_expression)
+  (interpolation_start)
+  (interpolation_quote)
+  (interpolation_format_clause)
 ] @string
+
+; Only the text of an interpolated string, not the code inside its braces
+(interpolated_string_expression
+  [
+    "\""
+    (string_content)
+  ] @string)
 
 (escape_sequence) @string.escape
 
@@ -146,10 +195,47 @@
 (documentation_comment) @comment.documentation @spell
 
 (using_directive
-  (identifier) @type)
+  !name
+  [
+    (identifier) @module
+    (qualified_name
+      name: (identifier) @module)
+    (alias_qualified_name
+      name: (identifier) @module)
+  ])
+
+(qualified_name
+  qualifier: [
+    (identifier) @module
+    (qualified_name
+      name: (identifier) @module)
+    (alias_qualified_name
+      name: (identifier) @module)
+  ]
+  (#has-ancestor? @module using_directive))
+
+; using static System.Math;
+(using_directive
+  "static"
+  [
+    (identifier) @type
+    (qualified_name
+      name: (identifier) @type)
+    (alias_qualified_name
+      name: (identifier) @type)
+  ])
+
+; using Name = Some.Type;
+(using_directive
+  name: (identifier) @type.definition)
 
 (using_directive
-  (type) @type.definition)
+  name: (_)
+  [
+    (identifier) @type
+    (generic_name
+      (identifier) @type)
+  ])
 
 (property_declaration
   name: (identifier) @property)
@@ -197,7 +283,7 @@
   name: (identifier) @type)
 
 (enum_member_declaration
-  name: (identifier) @variable.member)
+  name: (identifier) @constant)
 
 (operator_declaration
   type: (identifier) @type)
@@ -335,6 +421,18 @@
 
 (typeof_expression
   (identifier) @type)
+
+(is_expression
+  right: (identifier) @type)
+
+(default_expression
+  type: (identifier) @type)
+
+(sizeof_expression
+  type: (identifier) @type)
+
+(recursive_pattern
+  type: (identifier) @type)
 
 [
   "if"
@@ -563,7 +661,18 @@
       "descending"
       "equals"
       "let"
+      "join"
+      "on"
     ] @keyword))
+
+(query_expression
+  "into" @keyword)
+
+(join_into_clause
+  "into" @keyword)
+
+(extension_declaration
+  "extension" @keyword.type)
 
 [
   "return"
@@ -629,3 +738,22 @@
 
 (preproc_if
   condition: (identifier) @constant)
+
+([
+  (binary_expression
+    (identifier) @constant)
+  (unary_expression
+    (identifier) @constant)
+  (parenthesized_expression
+    (identifier) @constant)
+]
+  (#has-ancestor? @constant preproc_if))
+
+(preproc_region
+  content: (preproc_arg) @comment)
+
+(preproc_endregion
+  content: (preproc_arg) @comment)
+
+; Everything from `#elif` or `#else` up to `#endif` is one unparsed token
+(preproc_else) @comment
